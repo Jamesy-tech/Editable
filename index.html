@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Editable</title>
+<link rel="icon" href="editable.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Mulish:ital,wght@0,200..1000;1,200..1000&family=Roboto:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet" />
+
+<style>
+  body {
+    padding: 0;
+    margin: 0;
+    background: white;
+    font-family: "Roboto", sans-serif;
+  }
+  .editable {
+    flex: 1;
+    display: block;
+    outline: none;
+    border: none;
+    padding: 20px;
+    color: black;
+    line-height: 1.2;
+    font-size: 24px;
+    min-height: 100vh;
+    margin-bottom: 75vh;
+  }
+
+  .editable * {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .editable div {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  
+  .editable span {
+    vertical-align: bottom !important;
+  }
+    
+  .dropdown {
+    position: absolute;
+    background: #ffffff;
+    border: 1px solid #cccccc;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    border-radius: 4px;
+    z-index: 10000;
+    font-size: 18px;
+    max-width: 220px;
+    user-select: none;
+  }
+  .dropdown div {
+    padding: 8px 16px;
+    cursor: pointer;
+    color: #333333;
+  }
+  .dropdown div:hover,
+  .dropdown .selected {
+    background-color: #0078d7;
+    color: white;
+  }
+  a {
+    color: #0066cc;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  img {
+    max-width: 100%;
+    max-height: 300px;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+  <div class="editable" contenteditable="true" spellcheck="false"></div>
+<script>
+  const editableDiv = document.querySelector('.editable');
+  const STORAGE_KEY = 'content';
+  let dropdown = null;
+  let mentionStartNode = null;
+  let mentionStartOffset = 0;
+  let selectedIndex = 0;
+  const options = ['image', 'smalltext', 'mediumtext', 'bigtext', 'link'];
+  let filteredOptions = [];
+
+  function placeCaretAfterNode(node) {
+    const range = document.createRange();
+    const sel = window.getSelection();
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    editableDiv.focus();
+  }
+
+  function placeCaretAtEnd(el) {
+    el.focus();
+    if (window.getSelection && document.createRange) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      editableDiv.innerHTML = saved;
+      placeCaretAtEnd(editableDiv);
+    } else {
+      editableDiv.focus();
+    }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    localStorage.setItem(STORAGE_KEY, editableDiv.innerHTML);
+  });
+
+  function createDropdown() {
+    if (dropdown) dropdown.remove();
+    dropdown = document.createElement('div');
+    dropdown.className = 'dropdown';
+    document.body.appendChild(dropdown);
+
+    dropdown.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+
+    dropdown.addEventListener('click', (e) => {
+      const div = e.target.closest('div');
+      if (!div) return;
+      const idx = Number(div.dataset.index);
+      if (!isNaN(idx)) {
+        selectOption(idx);
+      }
+    });
+  }
+
+  function updateDropdown(filtered) {
+    if (!dropdown) createDropdown();
+    dropdown.innerHTML = '';
+    filtered.forEach((option, idx) => {
+      const div = document.createElement('div');
+      div.textContent = option;
+      div.dataset.index = idx;
+      dropdown.appendChild(div);
+    });
+    selectedIndex = 0;
+    highlightSelected();
+  }
+
+  function highlightSelected() {
+    if (!dropdown) return;
+    const children = dropdown.children;
+    for (let i = 0; i < children.length; i++) {
+      if (i === selectedIndex) {
+        children[i].classList.add('selected');
+      } else {
+        children[i].classList.remove('selected');
+      }
+    }
+  }
+
+  function positionDropdown() {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) return;
+    const range = selection.getRangeAt(0).cloneRange();
+    range.collapse(true);
+    const rect = range.getBoundingClientRect();
+    dropdown.style.top = (rect.bottom + window.scrollY + 4) + 'px';
+    dropdown.style.left = (rect.left + window.scrollX) + 'px';
+    dropdown.style.display = 'block';
+  }
+
+  function removeDropdown() {
+    if (dropdown) {
+      dropdown.remove();
+      dropdown = null;
+    }
+    mentionStartNode = null;
+    mentionStartOffset = 0;
+    selectedIndex = 0;
+    filteredOptions = [];
+  }
+
+  function replaceMentionWithNode(node) {
+    const sel = window.getSelection();
+    if (!mentionStartNode || !sel.focusNode) return;
+    const range = document.createRange();
+    range.setStart(mentionStartNode, mentionStartOffset);
+    range.setEnd(sel.focusNode, sel.focusOffset);
+    range.deleteContents();
+
+    const frag = document.createDocumentFragment();
+    frag.appendChild(node);
+    frag.appendChild(document.createTextNode(' '));
+
+    range.insertNode(frag);
+    placeCaretAfterNode(node);
+    removeDropdown();
+  }
+
+  function insertImageAtCaret(file) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const img = document.createElement('img');
+      img.src = e.target.result;
+      img.alt = file.name;
+      replaceMentionWithNode(img);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function insertTextAtCaret(text, style = '') {
+    if (!text) text = '\u00A0';
+    const span = document.createElement('span');
+    span.textContent = text;
+    if (style) {
+      span.style.cssText = style;
+      if (style.includes('font-size:16px')) {
+        span.style.lineHeight = '19px';
+        span.style.display = 'inline-block';
+      } else if (style.includes('font-size:24px')) {
+        span.style.lineHeight = '29px';
+        span.style.display = 'inline-block';
+      } else if (style.includes('font-size:48px')) {
+        span.style.lineHeight = '58px';
+        span.style.display = 'inline-block';
+      }
+    }
+    replaceMentionWithNode(span);
+  }
+
+  function insertLinkAtCaret() {
+    const url = prompt('Enter URL:');
+    if (!url) {
+      removeDropdown();
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.textContent = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.color = '#0066cc';
+    a.style.textDecoration = 'underline';
+    replaceMentionWithNode(a);
+
+    const space = document.createTextNode(' ');
+    const sel = window.getSelection();
+    if (sel.rangeCount) {
+      const range = sel.getRangeAt(0);
+      range.insertNode(space);
+      range.setStartAfter(space);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  }
+
+  function selectOption(idx) {
+    if (idx < 0 || idx >= filteredOptions.length) return;
+    const option = filteredOptions[idx];
+    if (option === 'image') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.style.display = 'none';
+      input.addEventListener('change', e => {
+        if (e.target.files && e.target.files[0]) insertImageAtCaret(e.target.files[0]);
+        else removeDropdown();
+        if (document.body.contains(input)) {
+          document.body.removeChild(input);
+        }
+      });
+      document.body.appendChild(input);
+      input.click();
+    } else if (option === 'smalltext') {
+      insertTextAtCaret('16px', 'font-size:16px; font-weight:normal;');
+    } else if (option === 'mediumtext') {
+      insertTextAtCaret('24px', 'font-size:24px; font-weight:normal;');
+    } else if (option === 'bigtext') {
+      insertTextAtCaret('48px', 'font-size:48px; font-weight:normal;');
+    } else if (option === 'link') {
+      insertLinkAtCaret();
+    } else {
+      insertTextAtCaret(option);
+    }
+  }
+
+  editableDiv.addEventListener('keydown', (e) => {
+    if (!dropdown) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      selectedIndex = (selectedIndex + 1) % filteredOptions.length;
+      highlightSelected();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      selectedIndex = (selectedIndex - 1 + filteredOptions.length) % filteredOptions.length;
+      highlightSelected();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredOptions.length > 0) selectOption(selectedIndex);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      removeDropdown();
+    }
+  });
+
+  editableDiv.addEventListener('keyup', (e) => {
+
+    if (['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(e.key)) return;
+
+    const sel = window.getSelection();
+    if (!sel.focusNode || sel.focusNode.nodeType !== Node.TEXT_NODE) {
+      removeDropdown();
+      return;
+    }
+    const text = sel.focusNode.textContent;
+    const pos = sel.focusOffset;
+    const uptoCaret = text.substring(0, pos);
+    const atIndex = uptoCaret.lastIndexOf('@');
+    if (atIndex !== -1) {
+      mentionStartNode = sel.focusNode;
+      mentionStartOffset = atIndex;
+      const mentionText = uptoCaret.substring(atIndex + 1).toLowerCase();
+      filteredOptions = options.filter(o => o.startsWith(mentionText));
+      if (filteredOptions.length > 0) {
+        updateDropdown(filteredOptions);
+        positionDropdown();
+        return;
+      }
+    }
+    removeDropdown();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!editableDiv.contains(e.target) && dropdown && !dropdown.contains(e.target)) removeDropdown();
+
+    if (e.target.tagName === 'A' && editableDiv.contains(e.target)) {
+      e.preventDefault();
+      window.open(e.target.href, '_blank', 'noopener,noreferrer');
+    }
+  });
+</script>
+</body>
+</html>
