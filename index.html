@@ -23,7 +23,7 @@
     border: none;
     padding: 20px;
     color: black;
-    line-height: 1.2;
+    line-height: 30px !important;
     font-size: 24px;
     min-height: 100vh;
     margin-bottom: 75vh;
@@ -32,15 +32,18 @@
   .editable * {
     margin: 0 !important;
     padding: 0 !important;
+    line-height: 30px !important;
   }
 
   .editable div {
     margin: 0 !important;
     padding: 0 !important;
+    line-height: 30px !important;
   }
   
   .editable span {
-    vertical-align: bottom !important;
+    vertical-align: baseline !important;
+    line-height: 30px !important;
   }
     
   .dropdown {
@@ -85,7 +88,7 @@
   let mentionStartNode = null;
   let mentionStartOffset = 0;
   let selectedIndex = 0;
-  const options = ['image', 'smalltext', 'mediumtext', 'bigtext', 'link'];
+  const options = ['link'];
   let filteredOptions = [];
 
   function placeCaretAfterNode(node) {
@@ -131,7 +134,7 @@
     document.body.appendChild(dropdown);
 
     dropdown.addEventListener('mousedown', (e) => {
-      e.preventDefault();
+      e.preventDefault(); // prevent focus loss
     });
 
     dropdown.addEventListener('click', (e) => {
@@ -163,6 +166,7 @@
     for (let i = 0; i < children.length; i++) {
       if (i === selectedIndex) {
         children[i].classList.add('selected');
+        // removed scrollIntoView to prevent jumpiness
       } else {
         children[i].classList.remove('selected');
       }
@@ -199,11 +203,8 @@
     range.setEnd(sel.focusNode, sel.focusOffset);
     range.deleteContents();
 
-    const frag = document.createDocumentFragment();
-    frag.appendChild(node);
-    frag.appendChild(document.createTextNode(' '));
-
-    range.insertNode(frag);
+    // Insert node without extra space for text formatting
+    range.insertNode(node);
     placeCaretAfterNode(node);
     removeDropdown();
   }
@@ -225,16 +226,8 @@
     span.textContent = text;
     if (style) {
       span.style.cssText = style;
-      if (style.includes('font-size:16px')) {
-        span.style.lineHeight = '19px';
-        span.style.display = 'inline-block';
-      } else if (style.includes('font-size:24px')) {
-        span.style.lineHeight = '29px';
-        span.style.display = 'inline-block';
-      } else if (style.includes('font-size:48px')) {
-        span.style.lineHeight = '58px';
-        span.style.display = 'inline-block';
-      }
+      // Force consistent line-height for all text sizes
+      span.style.lineHeight = '30px';
     }
     replaceMentionWithNode(span);
   }
@@ -283,12 +276,6 @@
       });
       document.body.appendChild(input);
       input.click();
-    } else if (option === 'smalltext') {
-      insertTextAtCaret('16px', 'font-size:16px; font-weight:normal;');
-    } else if (option === 'mediumtext') {
-      insertTextAtCaret('24px', 'font-size:24px; font-weight:normal;');
-    } else if (option === 'bigtext') {
-      insertTextAtCaret('48px', 'font-size:48px; font-weight:normal;');
     } else if (option === 'link') {
       insertLinkAtCaret();
     } else {
